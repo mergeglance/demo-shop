@@ -26,15 +26,22 @@ concurrency:
 jobs:
   pictures:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    continue-on-error: true
-    container:
-      image: ghcr.io/mergeglance/runner:0.1.0
-      options: --init --ipc=host
     steps:
+      # Downloads the image itself. As the job's `container` it would put a red mark
+      # on your pull request when it can't be downloaded.
       - name: Take the pictures
         continue-on-error: true
-        run: mergeglance-runner run --commit "$COMMIT"
+        timeout-minutes: 30
+        run: >
+          docker run --rm --init --ipc=host
+          --volume "$GITHUB_EVENT_PATH:$GITHUB_EVENT_PATH:ro"
+          --volume "$GITHUB_STEP_SUMMARY:$GITHUB_STEP_SUMMARY"
+          --env GITHUB_EVENT_PATH --env GITHUB_STEP_SUMMARY
+          --env GITHUB_REPOSITORY --env GITHUB_REF_NAME --env GITHUB_SHA
+          --env GITHUB_RUN_ID --env GITHUB_RUN_ATTEMPT --env GITHUB_TOKEN
+          --env MERGEGLANCE_KEY --env MERGEGLANCE_API
+          ghcr.io/mergeglance/runner:0.1.0
+          mergeglance-runner run --commit "$COMMIT"
         env:
           COMMIT: ${{ inputs.commit }}
           GITHUB_TOKEN: ${{ github.token }}
