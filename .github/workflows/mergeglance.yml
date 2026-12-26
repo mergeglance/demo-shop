@@ -36,7 +36,7 @@ jobs:
           docker run --rm --init --ipc=host
           --volume "$GITHUB_EVENT_PATH:$GITHUB_EVENT_PATH:ro"
           --volume "$GITHUB_STEP_SUMMARY:$GITHUB_STEP_SUMMARY"
-          --env GITHUB_EVENT_PATH --env GITHUB_STEP_SUMMARY
+          --env GITHUB_ACTIONS --env GITHUB_EVENT_PATH --env GITHUB_STEP_SUMMARY
           --env GITHUB_REPOSITORY --env GITHUB_REF_NAME --env GITHUB_SHA
           --env GITHUB_RUN_ID --env GITHUB_RUN_ATTEMPT --env GITHUB_TOKEN
           --env MERGEGLANCE_KEY --env MERGEGLANCE_API
