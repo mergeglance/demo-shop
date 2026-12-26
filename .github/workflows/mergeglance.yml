@@ -1,0 +1,50 @@
+# MergeGlance opens the pages of this app and takes pictures of them, for every
+# pull request and for the main branch. It doesn't check out your code, it can't
+# change anything here, and a fault of ours never stops a pull request.
+name: MergeGlance
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # MergeGlance starts it again for a commit of the main branch when a test changed.
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit of the main branch to look at
+        type: string
+
+permissions:
+  # Your preview's address is in the check that Cloudflare writes.
+  checks: read
+
+concurrency:
+  # A new push takes the place of the run before it. Every commit of main is looked at.
+  group: mergeglance-${{ github.event.pull_request.number || inputs.commit || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pictures:
+    runs-on: ubuntu-latest
+    steps:
+      # Downloads the image itself. As the job's `container` it would put a red mark
+      # on your pull request when it can't be downloaded.
+      - name: Take the pictures
+        continue-on-error: true
+        timeout-minutes: 30
+        run: >
+          docker run --rm --init --ipc=host
+          --volume "$GITHUB_EVENT_PATH:$GITHUB_EVENT_PATH:ro"
+          --volume "$GITHUB_STEP_SUMMARY:$GITHUB_STEP_SUMMARY"
+          --env GITHUB_EVENT_PATH --env GITHUB_STEP_SUMMARY
+          --env GITHUB_REPOSITORY --env GITHUB_REF_NAME --env GITHUB_SHA
+          --env GITHUB_RUN_ID --env GITHUB_RUN_ATTEMPT --env GITHUB_TOKEN
+          --env MERGEGLANCE_KEY --env MERGEGLANCE_API
+          ghcr.io/mergeglance/runner:0.1.0
+          mergeglance-runner run --commit "$COMMIT"
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}
+          MERGEGLANCE_KEY: ${{ secrets.MERGEGLANCE_KEY }}
+          # Empty, unless MergeGlance asks you to set it.
+          MERGEGLANCE_API: ${{ vars.MERGEGLANCE_API }}
