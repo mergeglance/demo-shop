@@ -124,7 +124,7 @@ const checkout = () =>
          <div class="card"><h2>Deliver to</h2><span class="soft">Robin Ames, 14 Mill Lane</span></div>
          <div class="card"><h2>Pay with</h2><span class="soft">Card ending 4242</span></div>
          <div class="total"><span>Total</span><span>${money(total())}</span></div>
-         <button class="button" data-order>Submit</button></div>`;
+         <button class="button" data-order aria-label="Pay now">Place order</button></div>`;
 
 const thanks = () => `
   <div class="middle"><h1>Thank you, Robin</h1>
