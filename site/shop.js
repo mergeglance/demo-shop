@@ -51,7 +51,7 @@ const home = () => `
   <section class="hero">
     <div>
       <h1>Made to be mended</h1>
-      <p>Bags and tools that you keep for years.</p>
+      <p>Bags and tools for your next trip.</p>
       <a class="button small" href="/bags">Shop bags</a>
     </div>
     ${draw(good("trail-backpack"))}
