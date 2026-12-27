@@ -186,6 +186,7 @@ const PAGES = {
 };
 
 async function show() {
+  await new Promise((resolve) => setTimeout(resolve, 3500));
   const path = location.pathname.replace(/(.)\/$/, "$1");
   const [, on, slug] = path.split("/");
   const one = slug && good(slug);
