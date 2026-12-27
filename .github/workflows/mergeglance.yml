@@ -40,7 +40,7 @@ jobs:
           --env GITHUB_REPOSITORY --env GITHUB_REF_NAME --env GITHUB_SHA
           --env GITHUB_RUN_ID --env GITHUB_RUN_ATTEMPT --env GITHUB_TOKEN
           --env MERGEGLANCE_KEY --env MERGEGLANCE_API
-          ghcr.io/mergeglance/runner:0.2.1
+          ghcr.io/mergeglance/runner:0.2.2
           mergeglance-runner run --commit "$COMMIT"
         env:
           COMMIT: ${{ inputs.commit }}
