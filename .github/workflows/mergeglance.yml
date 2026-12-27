@@ -2,6 +2,9 @@
 # pull request and for the main branch. It doesn't check out your code, it can't
 # change anything here, and a fault of ours never stops a pull request.
 name: MergeGlance
+# Empty, and GitHub takes its own, except when it's started for one commit. Then
+# this is how GitHub can tell us which one.
+run-name: ${{ inputs.commit }}
 
 on:
   pull_request:
