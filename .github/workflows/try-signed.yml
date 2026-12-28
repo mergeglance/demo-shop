@@ -1,0 +1,161 @@
+# MergeGlance opens the pages of this app and takes pictures of them, for every
+# pull request and for the main branch. It doesn't check out your code, it can't
+# change anything here, and a fault of ours never stops a pull request.
+name: Try the signed token
+# Empty, and GitHub takes its own, except when it's started for one commit. Then
+# this is how GitHub can tell us which one.
+run-name: ${{ inputs.commit }}
+
+on:
+  pull_request:
+  # MergeGlance starts it again for a commit of the main branch when a test changed.
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The commit of the main branch to look at
+        type: string
+
+permissions:
+  # Your preview's address is in the check that Cloudflare writes.
+  checks: read
+  # Lets this run ask GitHub for a signed token that says which run it is. That's
+  # how we know the pictures are yours, so there's no key for you to keep. It's
+  # called "write", and it can't write anything in your repository.
+  id-token: write
+
+concurrency:
+  # A new push takes the place of the run before it. Every commit of main is looked at.
+  group: try-signed-${{ github.event.pull_request.number || inputs.commit || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  pictures:
+    runs-on: ubuntu-latest
+    env:
+      # Where the pictures go. Set the variable only if MergeGlance asks you to.
+      MERGEGLANCE_API: https://dev.mergeglance.com/api/v2
+    steps:
+      - uses: actions/checkout@v6
+      # The token names this repository, run and commit. It's good for a few minutes,
+      # for MergeGlance and nobody else. The next step gets this one token, and not
+      # what's needed to ask for others.
+      - name: Time of the image
+        run: time docker pull --quiet ghcr.io/mergeglance/runner:0.2.3
+
+      - name: Ask GitHub to sign for this run
+        id: github
+        continue-on-error: true
+        run: |
+          # GitHub signs nothing for a pull request from a fork.
+          [ "$ACTIONS_ID_TOKEN_REQUEST_URL" ] || exit 0
+          token=$(curl --silent --show-error --fail --retry 3 --max-time 20 --get \
+            --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --data-urlencode "audience=$MERGEGLANCE_API" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq --raw-output '.value // empty')
+          [ "$token" ] || exit 0
+          # From here on the log shows *** in its place.
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      # Downloads the image itself. As the job's `container` it would put a red mark
+      # on your pull request when it can't be downloaded.
+      - name: Take the pictures
+        continue-on-error: true
+        timeout-minutes: 30
+        run: >
+          exec docker run --rm --init --ipc=host
+          --volume "$GITHUB_EVENT_PATH:$GITHUB_EVENT_PATH:ro"
+          --volume "$GITHUB_STEP_SUMMARY:$GITHUB_STEP_SUMMARY"
+          --env GITHUB_ACTIONS --env GITHUB_EVENT_PATH --env GITHUB_STEP_SUMMARY
+          --env GITHUB_REPOSITORY --env GITHUB_REF_NAME --env GITHUB_SHA
+          --env GITHUB_RUN_ID --env GITHUB_RUN_ATTEMPT --env GITHUB_TOKEN
+          --env MERGEGLANCE_TOKEN --env MERGEGLANCE_API
+          --volume "$PWD/try-runner:/runner/dist:ro"
+          ghcr.io/mergeglance/runner:0.2.3
+          mergeglance-runner run --commit "$COMMIT"
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}
+          MERGEGLANCE_TOKEN: ${{ steps.github.outputs.token }}
+
+      - name: What the token says, and never the token
+        env:
+          TOKEN: ${{ steps.github.outputs.token }}
+        run: |
+          echo "As the log shows it: $TOKEN"
+          echo "It has ${#TOKEN} characters"
+          node -e 'const [h,b]=process.env.TOKEN.split(".").slice(0,2).map(p=>JSON.parse(Buffer.from(p,"base64url")));console.log(h.alg,h.typ,JSON.stringify(b,null,1));console.log("seconds it lasts",b.exp-b.iat,"nbf before iat",b.iat-b.nbf,"seconds left now",b.exp-Math.floor(Date.now()/1000))'
+      - name: What the container is given
+        run: |
+          echo "Here:"; env | cut -d= -f1 | grep ACTIONS_ID | sort
+          echo "In the container:"
+          docker run --rm --env MERGEGLANCE_API ghcr.io/mergeglance/runner:0.2.3 env | cut -d= -f1 | grep -c ACTIONS_ID || true
+      - name: The same token once more, and too late
+        env:
+          TOKEN: ${{ steps.github.outputs.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.head_ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          ask() { curl -sS -w ' %{http_code}\n' -H "Authorization: Bearer $TOKEN" "$@"; }
+          body=$(jq -nc --arg c "$HEAD" --arg b "$BRANCH" --arg r "$GITHUB_RUN_ID" --argjson n "$NUMBER" --argjson a "$GITHUB_RUN_ATTEMPT" '{commit:$c,branch:$b,pullRequest:$n,runId:$r,attempt:$a}')
+          echo "After the run:"; ask -d "$body" "$MERGEGLANCE_API/runs"
+          echo "Another run:"; ask -d "$(jq -c '.runId="1"' <<<"$body")" "$MERGEGLANCE_API/runs"
+          echo "For something else:"; ask "$MERGEGLANCE_API/project"
+          left=$(node -e 'console.log(JSON.parse(Buffer.from(process.env.TOKEN.split(".")[1],"base64url")).exp-Math.floor(Date.now()/1000)+65)')
+          echo "Waiting $left seconds"; [ "$left" -gt 0 ] && sleep "$left"
+          echo "Too late:"; ask -d "$body" "$MERGEGLANCE_API/runs"
+
+  without:
+    name: Without the permission
+    runs-on: ubuntu-latest
+    permissions:
+      checks: read
+    env:
+      MERGEGLANCE_API: https://dev.mergeglance.com/api/v2
+      DEFAULT: ${{ vars.MERGEGLANCE_API || 'https://app.mergeglance.com/api/v2' }}
+    steps:
+      - uses: actions/checkout@v6
+      - run: echo "Without the variable it's $DEFAULT"
+
+      # The token names this repository, run and commit. It's good for a few minutes,
+      # for MergeGlance and nobody else. The next step gets this one token, and not
+      # what's needed to ask for others.
+      - name: Time of the image
+        run: time docker pull --quiet ghcr.io/mergeglance/runner:0.2.3
+
+      - name: Ask GitHub to sign for this run
+        id: github
+        continue-on-error: true
+        run: |
+          # GitHub signs nothing for a pull request from a fork.
+          [ "$ACTIONS_ID_TOKEN_REQUEST_URL" ] || exit 0
+          token=$(curl --silent --show-error --fail --retry 3 --max-time 20 --get \
+            --header "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            --data-urlencode "audience=$MERGEGLANCE_API" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq --raw-output '.value // empty')
+          [ "$token" ] || exit 0
+          # From here on the log shows *** in its place.
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      # Downloads the image itself. As the job's `container` it would put a red mark
+      # on your pull request when it can't be downloaded.
+      - name: Take the pictures
+        continue-on-error: true
+        timeout-minutes: 30
+        run: >
+          exec docker run --rm --init --ipc=host
+          --volume "$GITHUB_EVENT_PATH:$GITHUB_EVENT_PATH:ro"
+          --volume "$GITHUB_STEP_SUMMARY:$GITHUB_STEP_SUMMARY"
+          --env GITHUB_ACTIONS --env GITHUB_EVENT_PATH --env GITHUB_STEP_SUMMARY
+          --env GITHUB_REPOSITORY --env GITHUB_REF_NAME --env GITHUB_SHA
+          --env GITHUB_RUN_ID --env GITHUB_RUN_ATTEMPT --env GITHUB_TOKEN
+          --env MERGEGLANCE_TOKEN --env MERGEGLANCE_API
+          --volume "$PWD/try-runner:/runner/dist:ro"
+          ghcr.io/mergeglance/runner:0.2.3
+          mergeglance-runner run --commit "$COMMIT"
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}
+          MERGEGLANCE_TOKEN: ${{ steps.github.outputs.token }}
